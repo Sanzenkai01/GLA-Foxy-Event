@@ -1,5 +1,6 @@
 import html
 import json
+import re
 from datetime import datetime
 from typing import Iterable
 
@@ -11,6 +12,8 @@ from core.database import Database
 
 SOURCE_URL = "https://wiki.gla.com.br/Foxy_Quiz_Answers"
 API_URL = "https://wiki.gla.com.br/api.php"
+GLA_DATABASE_URL = "https://lionheartgla.github.io/Gla-Database/index.html#quiz"
+GLA_DATABASE_JS_URL = "https://lionheartgla.github.io/Gla-Database/index.js"
 
 
 class ImportError(Exception):
@@ -68,6 +71,90 @@ def extract_records(html_text: str) -> list[dict]:
     return records
 
 
+def extract_gla_database_records(js_text: str) -> list[dict]:
+    start_marker = "const answers = "
+    start = js_text.find(start_marker)
+    if start < 0:
+        raise ImportError("Lista de perguntas do GLA Database nao encontrada")
+
+    array_start = js_text.find("[", start + len(start_marker))
+    if array_start < 0:
+        raise ImportError("Dados do GLA Database nao possuem uma lista valida")
+
+    depth = 0
+    array_end = -1
+    for index in range(array_start, len(js_text)):
+        char = js_text[index]
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                array_end = index + 1
+                break
+    if array_end < 0:
+        raise ImportError("Dados do GLA Database estao incompletos")
+
+    raw_array = re.sub(r",\s*\]", "]", js_text[array_start:array_end])
+    try:
+        parsed = json.loads(raw_array)
+    except json.JSONDecodeError as exc:
+        raise ImportError(f"Dados do GLA Database invalidos: {exc}") from exc
+
+    records = []
+    seen = set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text", "")).strip()
+        answer_type = str(item.get("type", "")).strip().lower()
+        if not text or answer_type not in ("true", "false"):
+            continue
+        if text.startswith("[GLA]"):
+            text = text[len("[GLA]"):].strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        records.append({
+            "text_pt": text,
+            "text_en": "",
+            "text_es": "",
+            "text_pl": "",
+            "correct": answer_type == "true",
+            "source": GLA_DATABASE_URL,
+        })
+    if not records:
+        raise ImportError("Nenhum registro valido foi extraido do GLA Database")
+    return records
+
+
+def merge_records(primary: Iterable[dict], supplemental: Iterable[dict]) -> list[dict]:
+    merged = list(primary)
+    seen = set()
+    for record in merged:
+        pt = str(record.get("text_pt", "")).strip().lower()
+        en = str(record.get("text_en", "")).strip().lower()
+        es = str(record.get("text_es", "")).strip().lower()
+        pl = str(record.get("text_pl", "")).strip().lower()
+        if pt:
+            seen.add(("pt", pt))
+        seen.update(
+            (lang, text)
+            for lang, text in (("en", en), ("es", es), ("pl", pl))
+            if text
+        )
+
+    for record in supplemental:
+        pt = str(record.get("text_pt", "")).strip().lower()
+        if pt and ("pt", pt) not in seen:
+            merged.append(record)
+            seen.add(("pt", pt))
+    return merged
+
+
 class FoxyDatabaseImporter:
     def __init__(self, database: Database, timeout: float = 30.0):
         self.database = database
@@ -92,6 +179,19 @@ class FoxyDatabaseImporter:
             if not html_text:
                 raise ImportError("A resposta da Wiki nao contem dados HTML")
             records = extract_records(html_text)
+
+            try:
+                gla_response = requests.get(
+                    GLA_DATABASE_JS_URL,
+                    timeout=self.timeout,
+                    headers={"User-Agent": "GLA-Foxy-Event/1.0"},
+                )
+                gla_response.raise_for_status()
+                gla_records = extract_gla_database_records(gla_response.text)
+                records = merge_records(records, gla_records)
+            except (requests.RequestException, ImportError):
+                pass
+
             updated_at = datetime.now().astimezone().isoformat(timespec="seconds")
             return self.database.replace_all(records, SOURCE_URL, updated_at)
         except ImportError:

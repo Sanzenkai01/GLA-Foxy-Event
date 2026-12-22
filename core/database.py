@@ -55,7 +55,9 @@ class Database:
                 [
                     (
                         r["text_pt"], r["text_en"], r["text_es"], r["text_pl"],
-                        1 if r["correct"] else 0, source, updated_at,
+                        1 if r["correct"] else 0,
+                        r.get("source", source),
+                        updated_at,
                     )
                     for r in records
                 ],

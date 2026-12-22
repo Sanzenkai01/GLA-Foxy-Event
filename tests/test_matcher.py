@@ -109,3 +109,64 @@ def test_ambiguous_match_is_not_found():
         record(2, pt="Luffy é pirata"),
     ])
     assert result["status"] == "not_found"
+
+
+def test_exact_ordered_pair_match_wins_over_similar_false_answers():
+    matcher = AnswerMatcher(85, 2)
+    records = [
+        record(
+            1,
+            pt="Masira e Shoujo têm uma recompensa de 36,000,000 e 23,000,000 de berry, respectivamente.",
+            correct=False,
+        ),
+        record(
+            2,
+            pt="Masira e Shoujo têm uma recompensa de 23,000,000 e 36,000,000 de berry, respectivamente.",
+            correct=True,
+        ),
+        record(
+            3,
+            pt="Masira e Shoujo têm uma recompensa de 23,000,000 e 26,000,000 de berry, respectivamente.",
+            correct=False,
+        ),
+    ]
+
+    result = matcher.match(
+        "Masira e Shoujo têm uma recompensa de 23,000,000 e 36,000,000 de berry, respectivamente.",
+        records,
+    )
+
+    assert result["status"] == "true"
+    assert result["similarity"] == 100.0
+
+
+def test_reversed_respectively_pair_is_false():
+    matcher = AnswerMatcher(85, 2)
+    result = matcher.match(
+        "Masira e Shoujo têm uma recompensa de 36,000,000 e 23,000,000 de berry, respectivamente.",
+        [
+            record(
+                1,
+                pt="Masira e Shoujo têm uma recompensa de 23,000,000 e 36,000,000 de berry, respectivamente.",
+                correct=True,
+            ),
+        ],
+    )
+
+    assert result["status"] == "false"
+
+
+def test_reversed_ship_names_are_false():
+    matcher = AnswerMatcher(85, 2)
+    result = matcher.match(
+        "O nome dos navios do Masira e do Shoujo é Utan Sonar e Victory Hunter, respectivamente.",
+        [
+            record(
+                1,
+                pt='O nome dos navios do Masira e do Shoujo é "Victory Hunter" e "Utan Sonar", respectivamente.',
+                correct=True,
+            ),
+        ],
+    )
+
+    assert result["status"] == "false"

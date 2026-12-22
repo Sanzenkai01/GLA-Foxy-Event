@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections import Counter
 from difflib import SequenceMatcher
 from functools import lru_cache
 
@@ -19,12 +20,41 @@ def normalize_text(text: str) -> str:
     text = re.sub(r"[^a-z0-9\s]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     substitutions = str.maketrans({"0": "o", "1": "i", "5": "s", "8": "b"})
-    return text.translate(substitutions)
+    normalized_tokens = []
+    for token in text.split():
+        normalized_tokens.append(
+            token if token.isdigit() else token.translate(substitutions)
+        )
+    return " ".join(normalized_tokens)
 
 
 def _has_conflicting_replacement(recognized: str, expected: str) -> bool:
     recognized_tokens = recognized.split()
     expected_tokens = expected.split()
+    if (
+        Counter(recognized_tokens) == Counter(expected_tokens)
+        and recognized_tokens != expected_tokens
+    ):
+        return True
+
+    recognized_unique = list((Counter(recognized_tokens) - Counter(expected_tokens)).elements())
+    expected_unique = list((Counter(expected_tokens) - Counter(recognized_tokens)).elements())
+    if (
+        recognized_unique
+        and expected_unique
+        and not _NEGATION_TOKENS.intersection(recognized_unique)
+        and not _NEGATION_TOKENS.intersection(expected_unique)
+        and max(
+            (
+                fuzz.ratio(recognized_token, expected_token)
+                for recognized_token in recognized_unique
+                for expected_token in expected_unique
+            ),
+            default=0,
+        ) < 60
+    ):
+        return True
+
     matcher = SequenceMatcher(
         a=expected_tokens,
         b=recognized_tokens,
@@ -66,6 +96,27 @@ class AnswerMatcher:
         self._prepare_records(records)
         if not self._prepared_records:
             return {"status": "not_found", "similarity": 0.0}
+
+        exact_candidates = [
+            candidate
+            for candidate in self._prepared_records
+            if candidate["normalized_text"] == recognized
+        ]
+        if exact_candidates:
+            exact_record_ids = {
+                candidate["record"]["id"] for candidate in exact_candidates
+            }
+            if len(exact_record_ids) == 1:
+                record = exact_candidates[0]["record"]
+                is_correct = int(record["correct"]) == 1
+                return {
+                    "status": "true" if is_correct else "false",
+                    "similarity": 100.0,
+                    "matched_text": exact_candidates[0]["matched_text"],
+                    "language": exact_candidates[0]["language"],
+                    "source": record.get("source", ""),
+                }
+            return {"status": "not_found", "similarity": 100.0}
 
         candidates = []
         indexes = self._candidate_indexes(recognized)
