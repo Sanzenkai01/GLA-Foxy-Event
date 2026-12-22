@@ -2,6 +2,12 @@
 
 GLA Foxy Event e um aplicativo desktop Windows com os modos Foxy Quiz e Foxy Memory. Dois icones na lateral esquerda alternam entre eles. A moldura transparente delimita somente a area capturada; os controles ficam fora da area monitorada.
 
+## Download
+
+[Baixar GLA Foxy Event para Windows](https://github.com/Sanzenkai01/GLA-Foxy-Event/releases/latest/download/GLA.Foxy.Event.exe)
+
+O aplicativo compilado requer o Tesseract OCR instalado no computador.
+
 ## Requisitos
 
 - Windows 10 ou 11
@@ -58,7 +64,7 @@ pytest -q
 python -m PyInstaller --noconfirm --distpath .\dist --workpath .\build '.\GLA Foxy Event.spec'
 ```
 
-O resultado e um unico arquivo: `dist\GLA Foxy Event.exe`, com o icone de `data\icon.png` aplicado ao executavel e a janela. O Tesseract precisa estar instalado no computador ou ser configurado por `TESSERACT_CMD`.
+O resultado e um unico arquivo: `dist\GLA Foxy Event.exe`, com o icone de `data\icon.png` convertido para ICO e aplicado ao executavel e a janela. O Tesseract precisa estar instalado no computador ou ser configurado por `TESSERACT_CMD`.
 O banco, historico e preferencias continuam em `%LOCALAPPDATA%\ScreenCheck` para preservar os dados de instalacoes anteriores, e nao devem ser empacotados junto com o executavel.
 
 ## Limitacoes
