@@ -15,7 +15,7 @@ def main() -> int:
     app.setApplicationName("GLA Foxy Event")
     app.setApplicationDisplayName("GLA Foxy Event")
     app.setWindowIcon(QIcon(str(
-        Path(__file__).resolve().parent / "data" / "icon.png"
+        Path(__file__).resolve().parent / "data" / "icon.ico"
     )))
 
     settings = Settings()
