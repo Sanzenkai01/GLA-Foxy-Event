@@ -6,14 +6,18 @@ GLA Foxy Event e um aplicativo desktop Windows com os modos Foxy Quiz e Foxy Mem
 
 [Baixar GLA Foxy Event para Windows](https://github.com/Sanzenkai01/GLA-Foxy-Event/releases/latest/download/GLA.Foxy.Event.exe)
 
-O aplicativo compilado requer o Tesseract OCR instalado no computador.
+O executavel inclui o Tesseract OCR e os idiomas `por`, `eng` e `spa`; nao e necessario instalar esses componentes separadamente.
 
 ## Requisitos
 
-- Windows 10 ou 11
+Para usar o executavel compilado:
+
+- Windows 10 ou 11. O Tesseract OCR e os idiomas `por`, `eng` e `spa` ja estao incluidos.
+
+Para executar pelo codigo-fonte ou compilar:
+
 - Python 3.11+
-- Tesseract OCR instalado
-- Pacotes de idioma `por`, `eng` e `spa` do Tesseract
+- Tesseract OCR instalado na maquina de desenvolvimento. Os idiomas ja estao em `resources/tessdata`.
 
 ## Instalacao
 
@@ -64,7 +68,7 @@ pytest -q
 python -m PyInstaller --noconfirm --distpath .\dist --workpath .\build '.\GLA Foxy Event.spec'
 ```
 
-O resultado e um unico arquivo: `dist\GLA Foxy Event.exe`, com o icone de `data\icon.png` convertido para ICO e aplicado ao executavel e a janela. O Tesseract precisa estar instalado no computador ou ser configurado por `TESSERACT_CMD`.
+O resultado e um unico arquivo: `dist\GLA Foxy Event.exe`, com o icone de `data\icon.png` convertido para ICO e aplicado ao executavel e a janela. Para compilar, instale o Tesseract na maquina de desenvolvimento; por padrao, o spec usa `C:\Program Files\Tesseract-OCR\tesseract.exe`. Se estiver em outro local, defina `TESSERACT_BUILD_EXE` com o caminho completo para `tesseract.exe`. O executavel inclui o motor, as DLLs necessarias e os idiomas `por`, `eng` e `spa`, portanto os jogadores nao precisam instalar o Tesseract.
 O banco, historico e preferencias continuam em `%LOCALAPPDATA%\ScreenCheck` para preservar os dados de instalacoes anteriores, e nao devem ser empacotados junto com o executavel.
 
 ## Limitacoes

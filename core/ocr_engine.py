@@ -30,7 +30,7 @@ def find_tesseract() -> str | None:
     if getattr(sys, "frozen", False):
         candidates.insert(
             0,
-            str(Path(sys._MEIPASS) / "Tesseract-OCR" / "tesseract.exe"),
+            str(Path(sys._MEIPASS) / "tesseract.exe"),
         )
     for candidate in candidates:
         if Path(candidate).exists():
@@ -64,6 +64,10 @@ class OcrEngine:
     def recognize(self, image: Image.Image) -> str:
         executable = find_tesseract()
         if not executable:
+            if getattr(sys, "frozen", False):
+                raise OcrError(
+                    "O Tesseract incluido nao foi encontrado. Reinstale o aplicativo."
+                )
             raise OcrError(
                 "Tesseract OCR nao foi encontrado. Instale-o ou configure TESSERACT_CMD."
             )
