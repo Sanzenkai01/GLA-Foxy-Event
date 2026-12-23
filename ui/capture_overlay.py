@@ -7,7 +7,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton,
-    QVBoxLayout, QWidget,
+    QWidget,
 )
 
 from core.answer_matcher import AnswerMatcher
@@ -319,7 +319,7 @@ class CaptureOverlay(QWidget):
             Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint,
         )
         self.toolbar_window.setWindowTitle("GLA Foxy Event")
-        self.toolbar_window.setMinimumWidth(350)
+        self.toolbar_window.setMinimumWidth(420)
         self.toolbar_window.setFixedHeight(54)
 
         self.toolbar = DraggableFrame(self.toolbar_window, self.move_application)
@@ -358,10 +358,29 @@ class CaptureOverlay(QWidget):
         )
         self.close_button.setFixedHeight(36)
         self.close_button.setCursor(Qt.PointingHandCursor)
+        self.mode_group = QButtonGroup(self.toolbar)
+        self.mode_group.setExclusive(True)
+        self.quiz_mode_button = QToolButton(self.toolbar)
+        self.quiz_mode_button.setText("🦊")
+        self.quiz_mode_button.setToolTip("Foxy Quiz")
+        self.quiz_mode_button.setCheckable(True)
+        self.quiz_mode_button.setFixedSize(36, 36)
+        self.memory_mode_button = QToolButton(self.toolbar)
+        self.memory_mode_button.setText("🍓")
+        self.memory_mode_button.setToolTip(
+            "Foxy Memory — encontra a arena automaticamente na tela inteira "
+            "e acompanha o tabuleiro enquanto voce caminha."
+        )
+        self.memory_mode_button.setCheckable(True)
+        self.memory_mode_button.setFixedSize(36, 36)
+        self.mode_group.addButton(self.quiz_mode_button)
+        self.mode_group.addButton(self.memory_mode_button)
         toolbar_layout.addWidget(self.result_label, 1)
+        toolbar_layout.addWidget(self.quiz_mode_button)
+        toolbar_layout.addWidget(self.memory_mode_button)
         toolbar_layout.addWidget(self.capture_button)
         toolbar_layout.addWidget(self.close_button)
-        self.toolbar.setGeometry(0, 0, 350, 54)
+        self.toolbar.setGeometry(0, 0, 420, 54)
 
         self.toolbar.setStyleSheet(
             """
@@ -379,6 +398,18 @@ class CaptureOverlay(QWidget):
                 font-weight: 700;
             }
             QPushButton:hover { background: #4c5b6c; }
+            QToolButton {
+                color: white;
+                background: #384452;
+                border: 1px solid #718096;
+                border-radius: 8px;
+                font-size: 20px;
+            }
+            QToolButton:hover { background: #4c5b6c; }
+            QToolButton:checked {
+                background: #2563EB;
+                border: 2px solid #BFDBFE;
+            }
             QLabel#result {
                 color: white;
                 font-size: 20px;
@@ -390,57 +421,6 @@ class CaptureOverlay(QWidget):
         self.capture_button.clicked.connect(self.on_action_button_clicked)
         self.close_button.clicked.connect(self.close)
 
-        self.mode_window = QWidget(
-            None,
-            Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-            | Qt.WindowDoesNotAcceptFocus,
-        )
-        self.mode_window.setObjectName("modePanel")
-        self.mode_window.setFixedSize(52, 104)
-        self.mode_window.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.mode_layout = QVBoxLayout(self.mode_window)
-        self.mode_layout.setContentsMargins(5, 5, 5, 5)
-        self.mode_layout.setSpacing(4)
-        self.mode_group = QButtonGroup(self.mode_window)
-        self.mode_group.setExclusive(True)
-        self.quiz_mode_button = QToolButton(self.mode_window)
-        self.quiz_mode_button.setText("🦊")
-        self.quiz_mode_button.setToolTip("Foxy Quiz")
-        self.quiz_mode_button.setCheckable(True)
-        self.quiz_mode_button.setFixedSize(42, 42)
-        self.memory_mode_button = QToolButton(self.mode_window)
-        self.memory_mode_button.setText("🍓")
-        self.memory_mode_button.setToolTip(
-            "Foxy Memory — encontra a arena automaticamente na tela inteira "
-            "e acompanha o tabuleiro enquanto voce caminha."
-        )
-        self.memory_mode_button.setCheckable(True)
-        self.memory_mode_button.setFixedSize(42, 42)
-        self.mode_group.addButton(self.quiz_mode_button)
-        self.mode_group.addButton(self.memory_mode_button)
-        self.mode_layout.addWidget(self.quiz_mode_button)
-        self.mode_layout.addWidget(self.memory_mode_button)
-        self.mode_window.setStyleSheet(
-            """
-            QWidget#modePanel {
-                background: rgba(22,26,32,245);
-                border: 1px solid rgba(160,170,180,210);
-                border-radius: 10px;
-            }
-            QToolButton {
-                color: white;
-                background: #384452;
-                border: 1px solid #718096;
-                border-radius: 8px;
-                font-size: 22px;
-            }
-            QToolButton:hover { background: #4c5b6c; }
-            QToolButton:checked {
-                background: #2563EB;
-                border: 2px solid #BFDBFE;
-            }
-            """
-        )
         self.quiz_mode_button.clicked.connect(
             lambda: self.set_application_mode("quiz")
         )
@@ -463,7 +443,6 @@ class CaptureOverlay(QWidget):
         self.register_hotkeys()
         self.show()
         self.toolbar_window.show()
-        self.mode_window.show()
         self.mode_button_for_mode(self.app_mode).setChecked(True)
         self.setAttribute(
             Qt.WA_TransparentForMouseEvents,
@@ -509,20 +488,15 @@ class CaptureOverlay(QWidget):
     def update_toolbar_position(self):
         geometry = self.geometry()
         toolbar_height = self.toolbar_window.height()
-        toolbar_width = max(350, geometry.width())
+        toolbar_width = max(420, geometry.width())
         if self.app_mode == "memory":
-            toolbar_width = min(350, geometry.width())
+            toolbar_width = min(420, geometry.width() - 16)
+            toolbar_width = max(420, toolbar_width)
             toolbar_x = geometry.x() + (geometry.width() - toolbar_width) // 2
             toolbar_y = geometry.y() + geometry.height() - toolbar_height - 8
-            mode_x = geometry.x() + 8
-            mode_y = geometry.y() + 8
         else:
             toolbar_x = geometry.x() + (geometry.width() - toolbar_width) // 2
             toolbar_y = geometry.y() + geometry.height() + 8
-            mode_x = geometry.x() - self.mode_window.width() - 8
-            mode_y = geometry.y() + max(
-                0, (geometry.height() - self.mode_window.height()) // 2
-            )
         self.toolbar.setGeometry(0, 0, toolbar_width, toolbar_height)
         self.toolbar_window.setGeometry(
             toolbar_x,
@@ -530,8 +504,6 @@ class CaptureOverlay(QWidget):
             toolbar_width,
             toolbar_height,
         )
-        self.mode_window.move(mode_x, mode_y)
-        self.mode_window.raise_()
         self.toolbar_window.raise_()
 
     def save_geometry(self):
@@ -998,6 +970,5 @@ class CaptureOverlay(QWidget):
         self.memory_timer.stop()
         self.hotkeys.unregister_all()
         self.toolbar_window.close()
-        self.mode_window.close()
         self.resize_border.close()
         event.accept()

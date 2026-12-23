@@ -282,9 +282,19 @@ def test_memory_mode_has_its_own_reset_action_and_click_through_frame(
             button.text()
             for button in overlay.toolbar.findChildren(QPushButton)
         ] == ["Resetar", "Fechar"]
-        assert overlay.mode_window.geometry().topLeft() == (
-            overlay.geometry().topLeft() + QPoint(8, 8)
+        assert overlay.quiz_mode_button.parent() is overlay.toolbar
+        assert overlay.memory_mode_button.parent() is overlay.toolbar
+        assert (
+            overlay.toolbar.layout().indexOf(overlay.quiz_mode_button)
+            < overlay.toolbar.layout().indexOf(overlay.memory_mode_button)
+            < overlay.toolbar.layout().indexOf(overlay.capture_button)
+            < overlay.toolbar.layout().indexOf(overlay.close_button)
         )
+        screen_geometry = overlay.screen().geometry()
+        assert overlay.toolbar_window.geometry().left() >= screen_geometry.left()
+        assert overlay.toolbar_window.geometry().right() <= screen_geometry.right()
+        assert overlay.toolbar_window.geometry().top() >= screen_geometry.top()
+        assert overlay.toolbar_window.geometry().bottom() <= screen_geometry.bottom()
         assert not overlay.resize_border.isVisible()
         assert overlay.hotkeys.registered == []
 
