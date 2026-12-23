@@ -271,14 +271,22 @@ def test_memory_mode_has_its_own_reset_action_and_click_through_frame(
         assert overlay.testAttribute(Qt.WA_TransparentForMouseEvents)
         assert overlay.memory_timer.isActive()
         assert overlay.capture_button.text() == "Resetar"
+        assert overlay.geometry() == overlay.screen().geometry()
+        assert overlay.region() == (
+            overlay.geometry().x(),
+            overlay.geometry().y(),
+            overlay.geometry().width(),
+            overlay.geometry().height(),
+        )
         assert [
             button.text()
             for button in overlay.toolbar.findChildren(QPushButton)
         ] == ["Resetar", "Fechar"]
-        assert overlay.mode_window.geometry().right() < overlay.geometry().left()
-        assert overlay.resize_border.isVisible()
+        assert overlay.mode_window.geometry().topLeft() == (
+            overlay.geometry().topLeft() + QPoint(8, 8)
+        )
+        assert not overlay.resize_border.isVisible()
         assert overlay.hotkeys.registered == []
-        assert overlay.geometry().size().width() == 760
 
         overlay.memory_tracker.marks[0] = {"blue"}
         overlay.memory_tracker.latest[0] = "blue"
@@ -304,6 +312,40 @@ def test_memory_mode_has_its_own_reset_action_and_click_through_frame(
         app.processEvents()
 
 
+def test_memory_marks_redraw_when_the_detected_board_moves(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("ui.capture_overlay.HotkeyManager", StubHotkeys)
+    overlay = CaptureOverlay(
+        Settings(tmp_path / "settings.json"), StubDatabase(), StubHistory()
+    )
+    overlay.scan_memory = lambda: None
+    try:
+        overlay.set_application_mode("memory")
+        detections = ["blue"] + [None] * 11
+        overlay.on_memory_scan_finished(
+            overlay.memory_generation, detections, (10, 20, 400, 300)
+        )
+        assert overlay.memory_tracker.marks == {0: {"blue"}}
+
+        updates = []
+        monkeypatch.setattr(overlay, "update", lambda: updates.append(True))
+        overlay.on_memory_scan_finished(
+            overlay.memory_generation, detections, (30, 40, 400, 300)
+        )
+
+        assert overlay.memory_board_bounds == (30, 40, 400, 300)
+        assert updates
+
+        overlay.on_memory_scan_finished(
+            overlay.memory_generation, [None] * 12, None
+        )
+        assert overlay.memory_tracker.marks == {0: {"blue"}}
+        assert overlay.memory_board_bounds == (30, 40, 400, 300)
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
 def test_memory_mode_draws_four_by_three_alignment_guides(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr("ui.capture_overlay.HotkeyManager", StubHotkeys)
@@ -319,9 +361,7 @@ def test_memory_mode_draws_four_by_three_alignment_guides(tmp_path, monkeypatch)
             QImage.Format_ARGB32,
         )
         image.fill(Qt.transparent)
-        painter = QPainter(image)
-        overlay.paint_memory_grid(painter)
-        painter.end()
+        overlay.render(image)
 
         for column in range(1, 4):
             x = round(column * overlay.width() / 4)
@@ -329,7 +369,7 @@ def test_memory_mode_draws_four_by_three_alignment_guides(tmp_path, monkeypatch)
         for row in range(1, 3):
             y = round(row * overlay.height() / 3)
             assert any(image.pixelColor(x, y).alpha() for x in range(image.width()))
-        assert "grade-guia 4x3" in overlay.memory_mode_button.toolTip()
+        assert "tela inteira" in overlay.memory_mode_button.toolTip()
     finally:
         overlay.close()
         app.processEvents()
@@ -402,7 +442,7 @@ def test_memory_status_updates_when_a_fruit_location_is_confirmed(
         )
         assert overlay.memory_tracker.marks == {0: {"blue"}}
         assert overlay.result_label.text() == "1 POSIÇÕES"
-        assert "grade-guia ciano 4x3" in overlay.result_label.toolTip()
+        assert "tela inteira" in overlay.result_label.toolTip()
     finally:
         overlay.close()
         app.processEvents()

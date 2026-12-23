@@ -127,6 +127,35 @@ def test_recognizer_finds_a_sparse_board_after_it_moves():
     assert detections == fruits
 
 
+def test_recognizer_tracks_a_nearby_moving_grid_from_previous_bounds():
+    images_dir = Path(__file__).resolve().parent.parent / "data" / "images"
+    fruits = [FRUIT_TYPES[index % len(FRUIT_TYPES)] for index in range(12)]
+    board = Image.new("RGB", (800, 600), "#101010")
+    for cell, fruit in enumerate(fruits):
+        with Image.open(images_dir / f"{fruit}.png") as image:
+            tile = image.convert("RGB").resize(
+                (200, 200), Image.Resampling.BICUBIC
+            )
+        board.paste(tile, ((cell % 4) * 200, (cell // 4) * 200))
+
+    recognizer = FoxyMemoryRecognizer()
+    initial_position = (160, 120)
+    initial_screen = Image.new("RGB", (1440, 900), "#665544")
+    initial_screen.paste(board.resize((680, 510)), initial_position)
+    _, previous_bounds = recognizer.scan(initial_screen)
+    assert previous_bounds is not None
+
+    moved_position = (200, 150)
+    moved_screen = Image.new("RGB", (1440, 900), "#665544")
+    moved_screen.paste(board.resize((680, 510)), moved_position)
+    detections, bounds = recognizer.scan(moved_screen, previous_bounds)
+
+    assert bounds is not None
+    assert abs(bounds[0] - moved_position[0]) <= 12
+    assert abs(bounds[1] - moved_position[1]) <= 12
+    assert detections == fruits
+
+
 def test_recognizer_combines_template_colors_and_images_in_a_full_screen_capture():
     images_dir = Path(__file__).resolve().parent.parent / "data" / "images"
     fruits = [

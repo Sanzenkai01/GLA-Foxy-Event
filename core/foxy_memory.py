@@ -169,14 +169,45 @@ class FoxyMemoryRecognizer:
                 ).mean
 
     def scan(
-        self, image: Image.Image
+        self,
+        image: Image.Image,
+        previous_bounds: tuple[int, int, int, int] | None = None,
+    ) -> tuple[list[str | None], tuple[int, int, int, int] | None]:
+        if previous_bounds is not None:
+            x, y, width, height = previous_bounds
+            margin_x = max(80, round(width * 0.2))
+            margin_y = max(80, round(height * 0.2))
+            left = max(0, x - margin_x)
+            top = max(0, y - margin_y)
+            right = min(image.width, x + width + margin_x)
+            bottom = min(image.height, y + height + margin_y)
+            if (
+                right - left >= GRID_COLUMNS * 20
+                and bottom - top >= GRID_ROWS * 20
+            ):
+                detections, bounds = self._scan_region(
+                    image.crop((left, top, right, bottom)),
+                    allow_direct=False,
+                )
+                if bounds is not None:
+                    bounds = (
+                        bounds[0] + left,
+                        bounds[1] + top,
+                        bounds[2],
+                        bounds[3],
+                    )
+                    return detections, bounds
+        return self._scan_region(image)
+
+    def _scan_region(
+        self, image: Image.Image, allow_direct: bool = True
     ) -> tuple[list[str | None], tuple[int, int, int, int] | None]:
         if image.width < GRID_COLUMNS * 20 or image.height < GRID_ROWS * 20:
             return [None] * (GRID_COLUMNS * GRID_ROWS), None
 
         direct = self.detect(image)
         ratio = image.width / image.height
-        if (
+        if allow_direct and (
             1.25 <= ratio <= 1.45
             and (
                 self._grid_color_score(image) <= _GRID_COLOR_THRESHOLD
@@ -189,9 +220,10 @@ class FoxyMemoryRecognizer:
         ):
             return direct, (0, 0, image.width, image.height)
 
-        bounds = self._locate_colored_grid(image)
+        search_size = (480, 360) if allow_direct else (240, 180)
+        bounds = self._locate_colored_grid(image, search_size)
         if bounds is None:
-            bounds = self._locate_dark_grid(image)
+            bounds = self._locate_dark_grid(image, search_size)
         if bounds is None:
             return [None] * (GRID_COLUMNS * GRID_ROWS), None
         x, y, width, height = bounds
@@ -281,10 +313,10 @@ class FoxyMemoryRecognizer:
         return sum(errors) / len(errors)
 
     def _locate_colored_grid(
-        self, image: Image.Image
+        self, image: Image.Image, search_size=(480, 360)
     ) -> tuple[int, int, int, int] | None:
         search_image = image.copy()
-        search_image.thumbnail((480, 360), Image.Resampling.BOX)
+        search_image.thumbnail(search_size, Image.Resampling.BOX)
         integrals = _color_integrals(search_image)
         scale_x = image.width / search_image.width
         scale_y = image.height / search_image.height
@@ -384,10 +416,10 @@ class FoxyMemoryRecognizer:
 
     @staticmethod
     def _locate_dark_grid(
-        image: Image.Image
+        image: Image.Image, search_size=(480, 360)
     ) -> tuple[int, int, int, int] | None:
         search_image = ImageOps.grayscale(image)
-        search_image.thumbnail((480, 360), Image.Resampling.BOX)
+        search_image.thumbnail(search_size, Image.Resampling.BOX)
         pixels = search_image.load()
         width, height = search_image.size
         values = search_image.tobytes()

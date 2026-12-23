@@ -2,7 +2,9 @@ from PySide6.QtCore import (
     QObject, QPoint, QRect, QRectF, QRunnable, QThreadPool, Qt, QTimer, Signal,
     Slot,
 )
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtGui import (
+    QColor, QGuiApplication, QPainter, QPen, QPixmap, QRegion,
+)
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton,
     QVBoxLayout, QWidget,
@@ -25,8 +27,8 @@ from core.screen_capture import CaptureError, capture_region
 
 
 MEMORY_INSTRUCTIONS = (
-    "Mantenha a grade-guia ciano 4x3 visivel na captura. Ela se alinha "
-    "automaticamente; clique em Resetar para comecar."
+    "A tela inteira e capturada para encontrar a arena e manter as marcas "
+    "alinhadas enquanto voce caminha. Clique em Resetar para comecar."
 )
 
 
@@ -52,11 +54,7 @@ class MemoryResizeBorder(QWidget):
         outer = QRegion(0, 0, self.width(), self.height())
         inner = QRegion(14, 14, self.width() - 28, self.height() - 28)
         self.setMask(outer.subtracted(inner))
-        if self.overlay.app_mode == "memory":
-            self.show()
-            self.raise_()
-        else:
-            self.hide()
+        self.hide()
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.LeftButton:
@@ -239,17 +237,22 @@ class DatabaseUpdateWorker(QRunnable):
 
 
 class MemoryScanWorker(QRunnable):
-    def __init__(self, region, recognizer, generation, signals):
+    def __init__(
+        self, region, recognizer, generation, signals, previous_bounds=None
+    ):
         super().__init__()
         self.region = region
         self.recognizer = recognizer
         self.generation = generation
         self.signals = signals
+        self.previous_bounds = previous_bounds
 
     def run(self):
         try:
             image = capture_region(self.region)
-            detections, bounds = self.recognizer.scan(image)
+            detections, bounds = self.recognizer.scan(
+                image, self.previous_bounds
+            )
             self.signals.memory_scan_finished.emit(
                 self.generation, detections, bounds
             )
@@ -408,8 +411,8 @@ class CaptureOverlay(QWidget):
         self.memory_mode_button = QToolButton(self.mode_window)
         self.memory_mode_button.setText("🍓")
         self.memory_mode_button.setToolTip(
-            "Foxy Memory — mantenha a grade-guia 4x3 ciano visivel na "
-            "captura (pode incluir a tela inteira) e clique em Resetar."
+            "Foxy Memory — encontra a arena automaticamente na tela inteira "
+            "e acompanha o tabuleiro enquanto voce caminha."
         )
         self.memory_mode_button.setCheckable(True)
         self.memory_mode_button.setFixedSize(42, 42)
@@ -455,6 +458,8 @@ class CaptureOverlay(QWidget):
         self.hotkey_requested.connect(self.dispatch_hotkey)
 
         self.restore_geometry()
+        if self.app_mode == "memory":
+            self.cover_memory_screen()
         self.register_hotkeys()
         self.show()
         self.toolbar_window.show()
@@ -485,6 +490,12 @@ class CaptureOverlay(QWidget):
         height = max(120, int(overlay.get("height", default_height)))
         self.setGeometry(QRect(x, y, width, height))
 
+    def cover_memory_screen(self):
+        screen = (
+            QGuiApplication.screenAt(self.geometry().center()) or self.screen()
+        )
+        self.setGeometry(screen.geometry())
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.update_toolbar_position()
@@ -499,20 +510,27 @@ class CaptureOverlay(QWidget):
         geometry = self.geometry()
         toolbar_height = self.toolbar_window.height()
         toolbar_width = max(350, geometry.width())
-        toolbar_x = geometry.x() + (geometry.width() - toolbar_width) // 2
+        if self.app_mode == "memory":
+            toolbar_width = min(350, geometry.width())
+            toolbar_x = geometry.x() + (geometry.width() - toolbar_width) // 2
+            toolbar_y = geometry.y() + geometry.height() - toolbar_height - 8
+            mode_x = geometry.x() + 8
+            mode_y = geometry.y() + 8
+        else:
+            toolbar_x = geometry.x() + (geometry.width() - toolbar_width) // 2
+            toolbar_y = geometry.y() + geometry.height() + 8
+            mode_x = geometry.x() - self.mode_window.width() - 8
+            mode_y = geometry.y() + max(
+                0, (geometry.height() - self.mode_window.height()) // 2
+            )
         self.toolbar.setGeometry(0, 0, toolbar_width, toolbar_height)
         self.toolbar_window.setGeometry(
             toolbar_x,
-            geometry.y() + geometry.height() + 8,
+            toolbar_y,
             toolbar_width,
             toolbar_height,
         )
-        self.mode_window.move(
-            geometry.x() - self.mode_window.width() - 8,
-            geometry.y() + max(
-                0, (geometry.height() - self.mode_window.height()) // 2
-            ),
-        )
+        self.mode_window.move(mode_x, mode_y)
         self.mode_window.raise_()
         self.toolbar_window.raise_()
 
@@ -535,19 +553,20 @@ class CaptureOverlay(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        color = QColor(self.settings.get("overlay_color", "#00D4FF"))
-        color.setAlpha(int(self.settings.get("overlay_opacity", 255)))
-        border_width = max(1, int(self.settings.get("overlay_width", 3)))
-        painter.setPen(QPen(color, border_width))
-        painter.drawRect(
-            self.rect().adjusted(
-                border_width // 2,
-                border_width // 2,
-                -border_width // 2,
-                -border_width // 2,
+        if self.app_mode == "quiz":
+            color = QColor(self.settings.get("overlay_color", "#00D4FF"))
+            color.setAlpha(int(self.settings.get("overlay_opacity", 255)))
+            border_width = max(1, int(self.settings.get("overlay_width", 3)))
+            painter.setPen(QPen(color, border_width))
+            painter.drawRect(
+                self.rect().adjusted(
+                    border_width // 2,
+                    border_width // 2,
+                    -border_width // 2,
+                    -border_width // 2,
+                )
             )
-        )
-        if self.mode == "edit":
+        if self.mode == "edit" and self.app_mode == "quiz":
             painter.setBrush(color)
             handle = 8
             rect = self.rect()
@@ -735,6 +754,8 @@ class CaptureOverlay(QWidget):
         self.app_mode = mode
         self.settings.set("app_mode", mode)
         self.restore_geometry()
+        if mode == "memory":
+            self.cover_memory_screen()
         self.setAttribute(
             Qt.WA_TransparentForMouseEvents,
             mode == "memory",
@@ -795,6 +816,7 @@ class CaptureOverlay(QWidget):
             self.memory_recognizer,
             self.memory_generation,
             self.signals,
+            self.memory_board_bounds,
         ))
 
     @Slot(int, list, object)
@@ -808,9 +830,12 @@ class CaptureOverlay(QWidget):
             if self.memory_board_bounds is None:
                 self.set_memory_status("PROCURANDO GRADE")
             return
+        bounds_changed = bounds != self.memory_board_bounds
         self.memory_board_bounds = bounds
-        if self.memory_tracker.observe(detections):
+        marks_changed = self.memory_tracker.observe(detections)
+        if bounds_changed or marks_changed:
             self.update()
+        if marks_changed:
             self.set_memory_status()
         if self.result_label.text() == "ERRO":
             self.set_memory_status()

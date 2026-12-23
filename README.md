@@ -18,8 +18,11 @@ Abra o arquivo baixado no Windows 10 ou 11. O aplicativo já vem com o reconheci
 ## Foxy Memory
 
 1. Clique no ícone de morango.
-2. Ajuste a moldura para incluir o tabuleiro de frutas. Você pode mostrar só o tabuleiro ou a tela inteira.
+2. O aplicativo acompanha a tela inteira e localiza o tabuleiro automaticamente,
+   mesmo enquanto você caminha.
 3. Clique em **Resetar** para começar.
-4. O aplicativo marca onde cada fruta apareceu. A primeira fruta marcada em cada casa fica lá até você resetar.
+4. O aplicativo marca onde cada fruta apareceu. As marcas acompanham o tabuleiro
+   e permanecem mesmo quando uma casa sai da tela. A primeira fruta marcada em
+   cada casa fica lá até você resetar.
 
-Você pode mover e redimensionar a moldura enquanto joga. Para melhores resultados, mantenha o jogo visível em modo janela ou sem bordas.
+Para melhores resultados, mantenha o jogo visível em modo janela ou sem bordas.
