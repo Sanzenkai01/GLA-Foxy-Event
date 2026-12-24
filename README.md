@@ -22,7 +22,10 @@ Abra o arquivo baixado no Windows 10 ou 11. O aplicativo já vem com o reconheci
    mesmo enquanto você caminha.
 3. Clique em **Resetar** para começar.
 4. O aplicativo marca onde cada fruta apareceu. As marcas acompanham o tabuleiro
-   e permanecem mesmo quando uma casa sai da tela. A primeira fruta marcada em
-   cada casa fica lá até você resetar.
+   e permanecem mesmo quando uma casa sai da tela. Para reduzir falsos positivos
+   causados por jogadores, o reconhecimento considera as cores dos cantos e o
+   formato da fruta. Se a arena não for localizada, as marcas ficam ocultas até
+   ela ser encontrada novamente. A primeira fruta marcada em cada casa fica lá
+   até você resetar.
 
 Para melhores resultados, mantenha o jogo visível em modo janela ou sem bordas.

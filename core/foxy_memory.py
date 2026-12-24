@@ -23,6 +23,7 @@ _GRID_COLOR_THRESHOLD = 14.0
 _GRID_CELL_COLOR_LIMIT = 40.0
 _FRUIT_COLOR_LIMIT = 35.0
 _FRUIT_COLOR_GAP = 5.0
+_FRUIT_CORNER_LIMIT = 48.0
 
 
 def _data_directory() -> Path:
@@ -67,6 +68,20 @@ def _cell_image(image: Image.Image, row: int, column: int) -> Image.Image:
     bottom = round((row + 1) * cell_height)
     cell = image.crop((left, top, right, bottom))
     return _trim_cell(cell)
+
+
+def _corner_means(image: Image.Image) -> list[list[float]]:
+    pixels = image.convert("RGB")
+    width, height = pixels.size
+    corner_width = max(1, round(width * 0.2))
+    corner_height = max(1, round(height * 0.2))
+    boxes = (
+        (0, 0, corner_width, corner_height),
+        (width - corner_width, 0, width, corner_height),
+        (0, height - corner_height, corner_width, height),
+        (width - corner_width, height - corner_height, width, height),
+    )
+    return [ImageStat.Stat(pixels.crop(box)).mean for box in boxes]
 
 
 def _color_integrals(image: Image.Image) -> list[list[list[int]]]:
@@ -158,9 +173,11 @@ class FoxyMemoryRecognizer:
         self.min_score_gap = min_score_gap
         self.template_images = {}
         self.template_means = {}
+        self.template_corner_means = {}
         for fruit in FRUIT_TYPES:
             with Image.open(directory / f"{fruit}.png") as image:
                 tile = _trim_cell(image)
+                self.template_corner_means[fruit] = _corner_means(tile)
                 self.template_images[fruit] = tile.resize(
                     _FEATURE_SIZE, Image.Resampling.BICUBIC
                 )
@@ -188,6 +205,7 @@ class FoxyMemoryRecognizer:
                 detections, bounds = self._scan_region(
                     image.crop((left, top, right, bottom)),
                     allow_direct=False,
+                    preferred_bounds=(margin_x, margin_y, width, height),
                 )
                 if bounds is not None:
                     bounds = (
@@ -200,7 +218,10 @@ class FoxyMemoryRecognizer:
         return self._scan_region(image)
 
     def _scan_region(
-        self, image: Image.Image, allow_direct: bool = True
+        self,
+        image: Image.Image,
+        allow_direct: bool = True,
+        preferred_bounds: tuple[int, int, int, int] | None = None,
     ) -> tuple[list[str | None], tuple[int, int, int, int] | None]:
         if image.width < GRID_COLUMNS * 20 or image.height < GRID_ROWS * 20:
             return [None] * (GRID_COLUMNS * GRID_ROWS), None
@@ -221,7 +242,9 @@ class FoxyMemoryRecognizer:
             return direct, (0, 0, image.width, image.height)
 
         search_size = (480, 360) if allow_direct else (240, 180)
-        bounds = self._locate_colored_grid(image, search_size)
+        bounds = self._locate_colored_grid(
+            image, search_size, preferred_bounds
+        )
         if bounds is None:
             bounds = self._locate_dark_grid(image, search_size)
         if bounds is None:
@@ -254,23 +277,40 @@ class FoxyMemoryRecognizer:
         return detections
 
     def _color_match(self, cell: Image.Image) -> str | None:
-        cell_mean = ImageStat.Stat(cell).mean
+        corner_means = _corner_means(cell)
         scores = sorted(
             (
-                sum((value - reference) ** 2 for value, reference in zip(
-                    cell_mean, template_mean
-                )) ** 0.5,
+                self._corner_color_score(corner_means, template_means),
                 fruit,
             )
-            for fruit, template_mean in self.template_means.items()
+            for fruit, template_means in self.template_corner_means.items()
         )
         best_score, best_fruit = scores[0]
         if (
             best_score <= _FRUIT_COLOR_LIMIT
             and scores[1][0] - best_score >= _FRUIT_COLOR_GAP
+            and sum(
+                error <= _FRUIT_CORNER_LIMIT
+                for error in self._corner_errors(
+                    corner_means, self.template_corner_means[best_fruit]
+                )
+            ) >= 3
         ):
             return best_fruit
         return None
+
+    @staticmethod
+    def _corner_errors(first, second) -> list[float]:
+        return [
+            sum((value - reference) ** 2 for value, reference in zip(
+                first_corner, second_corner
+            )) ** 0.5
+            for first_corner, second_corner in zip(first, second)
+        ]
+
+    @classmethod
+    def _corner_color_score(cls, first, second) -> float:
+        return sum(sorted(cls._corner_errors(first, second))[:3]) / 3
 
     def _visual_match(self, cell: Image.Image) -> str | None:
         resized = cell.convert("RGB").resize(
@@ -288,6 +328,10 @@ class FoxyMemoryRecognizer:
         if (
             best_score <= self.max_match_score
             and second_score - best_score >= self.min_score_gap
+            and self._corner_color_score(
+                _corner_means(cell),
+                self.template_corner_means[best_fruit],
+            ) <= _FRUIT_CORNER_LIMIT
         ):
             return best_fruit
         return None
@@ -313,7 +357,10 @@ class FoxyMemoryRecognizer:
         return sum(errors) / len(errors)
 
     def _locate_colored_grid(
-        self, image: Image.Image, search_size=(480, 360)
+        self,
+        image: Image.Image,
+        search_size=(480, 360),
+        preferred_bounds: tuple[int, int, int, int] | None = None,
     ) -> tuple[int, int, int, int] | None:
         search_image = image.copy()
         search_image.thumbnail(search_size, Image.Resampling.BOX)
@@ -322,6 +369,23 @@ class FoxyMemoryRecognizer:
         scale_y = image.height / search_image.height
         search_width, search_height = search_image.size
         candidates = []
+
+        def distance_from_preferred(box, search_coordinates=False):
+            if preferred_bounds is None:
+                return 0.0
+            x, y, width, height = box
+            if search_coordinates:
+                x, width = x * scale_x, width * scale_x
+                y, height = y * scale_y, height * scale_y
+            expected_x, expected_y, expected_width, expected_height = (
+                preferred_bounds
+            )
+            return (
+                abs(x + width / 2 - expected_x - expected_width / 2)
+                / max(1, expected_width)
+                + abs(y + height / 2 - expected_y - expected_height / 2)
+                / max(1, expected_height)
+            )
 
         def remember(score, box):
             if score > _GRID_COLOR_THRESHOLD:
@@ -338,11 +402,29 @@ class FoxyMemoryRecognizer:
                         break
                     return
             candidates.append((score, box))
-            candidates.sort(key=lambda candidate: candidate[0])
+            candidates.sort(key=lambda candidate: (
+                candidate[0],
+                distance_from_preferred(candidate[1], search_coordinates=True),
+            ))
             del candidates[8:]
 
-        for fraction in range(40, 91, 2):
-            height = round(search_height * fraction / 100)
+        if preferred_bounds is None:
+            candidate_heights = (
+                round(search_height * fraction / 100)
+                for fraction in range(40, 91, 2)
+            )
+        else:
+            expected_height = round(preferred_bounds[3] / scale_y)
+            height_step = max(2, round(expected_height * 0.025))
+            first_height = max(20, round(expected_height * 0.85))
+            last_height = min(
+                search_height, round(expected_height * 1.15)
+            )
+            candidate_heights = range(
+                first_height, last_height + 1, height_step
+            )
+
+        for height in candidate_heights:
             width = round(height * GRID_COLUMNS / GRID_ROWS)
             if width > search_width or height > search_height:
                 continue
@@ -358,16 +440,22 @@ class FoxyMemoryRecognizer:
         for _, coarse_box in candidates[:8]:
             x, y, width, height = coarse_box
             local_refined = []
-            for height_delta in range(-10, 11, 2):
+            refine_radius = 4 if preferred_bounds is not None else 10
+            for height_delta in range(-refine_radius, refine_radius + 1, 2):
                 candidate_height = height + height_delta
                 candidate_width = round(
                     candidate_height * GRID_COLUMNS / GRID_ROWS
                 )
-                for y_delta in range(-8, 9, 2):
+                position_radius = 4 if preferred_bounds is not None else 8
+                for y_delta in range(
+                    -position_radius, position_radius + 1, 2
+                ):
                     candidate_y = y + y_delta
                     if candidate_y < 0 or candidate_y + candidate_height > search_height:
                         continue
-                    for x_delta in range(-8, 9, 2):
+                    for x_delta in range(
+                        -position_radius, position_radius + 1, 2
+                    ):
                         candidate_x = x + x_delta
                         if candidate_x < 0 or candidate_x + candidate_width > search_width:
                             continue
@@ -395,8 +483,8 @@ class FoxyMemoryRecognizer:
 
         best_bounds = None
         best_count = 0
-        best_score = float("inf")
         tested = set()
+        scored_candidates = []
         for score, bounds in refined:
             if bounds in tested:
                 continue
@@ -406,12 +494,45 @@ class FoxyMemoryRecognizer:
                 image.crop((x, y, x + width, y + height))
             )
             count = sum(fruit is not None for fruit in detections)
-            if count > best_count or (count == best_count and score < best_score):
-                best_count = count
-                best_bounds = bounds
-                best_score = score
-                if count == GRID_COLUMNS * GRID_ROWS:
-                    break
+            distance = distance_from_preferred(bounds)
+            scored_candidates.append((count, distance, score, bounds))
+            if (
+                preferred_bounds is None
+                and count == GRID_COLUMNS * GRID_ROWS
+            ):
+                break
+
+        if scored_candidates:
+            max_count = max(candidate[0] for candidate in scored_candidates)
+            nearby_candidates = [
+                candidate for candidate in scored_candidates
+                if (
+                    preferred_bounds is not None
+                    and candidate[1] <= 0.3
+                    and candidate[0] >= max_count - 2
+                )
+            ]
+            if nearby_candidates:
+                best_nearby_score = min(
+                    candidate[2] for candidate in nearby_candidates
+                )
+                comparable_candidates = [
+                    candidate for candidate in nearby_candidates
+                    if candidate[2] <= best_nearby_score + 0.5
+                ]
+                best_count, best_distance, best_score, best_bounds = min(
+                    comparable_candidates,
+                    key=lambda candidate: (
+                        candidate[1], -candidate[0], candidate[2]
+                    ),
+                )
+            else:
+                best_count, best_distance, best_score, best_bounds = min(
+                    scored_candidates,
+                    key=lambda candidate: (
+                        -candidate[0], candidate[1], candidate[2]
+                    ),
+                )
         return best_bounds if best_count >= 4 else None
 
     @staticmethod

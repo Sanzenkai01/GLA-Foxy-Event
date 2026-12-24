@@ -347,10 +347,16 @@ def test_memory_marks_redraw_when_the_detected_board_moves(tmp_path, monkeypatch
         assert updates
 
         overlay.on_memory_scan_finished(
+            overlay.memory_generation, detections, (36, 46, 406, 306)
+        )
+        assert overlay.memory_board_bounds == (33, 43, 403, 303)
+
+        overlay.on_memory_scan_finished(
             overlay.memory_generation, [None] * 12, None
         )
         assert overlay.memory_tracker.marks == {0: {"blue"}}
-        assert overlay.memory_board_bounds == (30, 40, 400, 300)
+        assert overlay.memory_board_bounds == (33, 43, 403, 303)
+        assert not overlay.memory_board_visible
     finally:
         overlay.close()
         app.processEvents()
@@ -373,6 +379,17 @@ def test_memory_mode_draws_four_by_three_alignment_guides(tmp_path, monkeypatch)
         image.fill(Qt.transparent)
         overlay.render(image)
 
+        assert image.pixelColor(
+            image.width() // 4, image.height() // 2
+        ).alpha() == 0
+
+        overlay.memory_board_bounds = (
+            0, 0, overlay.width(), overlay.height()
+        )
+        overlay.memory_board_visible = True
+        image.fill(Qt.transparent)
+        overlay.render(image)
+
         for column in range(1, 4):
             x = round(column * overlay.width() / 4)
             assert any(image.pixelColor(x, y).alpha() for y in range(image.height()))
@@ -392,6 +409,10 @@ def test_fruit_overlay_fills_cell_with_transparency(tmp_path, monkeypatch):
         Settings(tmp_path / "settings.json"), StubDatabase(), StubHistory()
     )
     try:
+        overlay.memory_board_bounds = (
+            0, 0, overlay.width(), overlay.height()
+        )
+        overlay.memory_board_visible = True
         overlay.memory_tracker.marks[0] = {"blue"}
         overlay.memory_tracker.latest[0] = "blue"
         image = QImage(

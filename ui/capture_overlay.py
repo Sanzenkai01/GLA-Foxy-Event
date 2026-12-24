@@ -286,6 +286,7 @@ class CaptureOverlay(QWidget):
         self.memory_recognizer = FoxyMemoryRecognizer()
         self.memory_tracker = FoxyMemoryTracker()
         self.memory_board_bounds = None
+        self.memory_board_visible = False
         self.memory_icons = {}
         for fruit in FRUIT_TYPES:
             path = fruit_icon_path(fruit)
@@ -302,7 +303,7 @@ class CaptureOverlay(QWidget):
         self.result_timer.setSingleShot(True)
         self.result_timer.timeout.connect(self.clear_result)
         self.memory_timer = QTimer(self)
-        self.memory_timer.setInterval(400)
+        self.memory_timer.setInterval(200)
         self.memory_timer.timeout.connect(self.scan_memory)
 
         self.setWindowFlags(
@@ -549,8 +550,9 @@ class CaptureOverlay(QWidget):
             ):
                 painter.drawEllipse(point.x() - handle // 2, point.y() - handle // 2, handle, handle)
         if self.app_mode == "memory":
-            self.paint_memory_grid(painter)
-            self.paint_memory_marks(painter)
+            if self.memory_board_visible and self.memory_board_bounds is not None:
+                self.paint_memory_grid(painter)
+                self.paint_memory_marks(painter)
 
     def paint_memory_grid(self, painter):
         x, y, width, height = self.memory_board_bounds or (
@@ -724,6 +726,7 @@ class CaptureOverlay(QWidget):
         self.memory_timer.stop()
         self.result_timer.stop()
         self.app_mode = mode
+        self.memory_board_visible = False
         self.settings.set("app_mode", mode)
         self.restore_geometry()
         if mode == "memory":
@@ -799,11 +802,26 @@ class CaptureOverlay(QWidget):
                 self.scan_memory()
             return
         if bounds is None:
+            if self.memory_board_visible:
+                self.memory_board_visible = False
+                self.update()
             if self.memory_board_bounds is None:
                 self.set_memory_status("PROCURANDO GRADE")
             return
+        previous_bounds = self.memory_board_bounds
+        if previous_bounds is not None:
+            deltas = tuple(
+                abs(current - previous)
+                for current, previous in zip(bounds, previous_bounds)
+            )
+            if max(deltas) <= 12:
+                bounds = tuple(
+                    round((current + previous) / 2)
+                    for current, previous in zip(bounds, previous_bounds)
+                )
         bounds_changed = bounds != self.memory_board_bounds
         self.memory_board_bounds = bounds
+        self.memory_board_visible = True
         marks_changed = self.memory_tracker.observe(detections)
         if bounds_changed or marks_changed:
             self.update()

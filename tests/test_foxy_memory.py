@@ -204,6 +204,28 @@ def test_recognizer_ignores_empty_cells():
     ] * 12
 
 
+def test_recognizer_does_not_mistake_a_players_clothing_for_a_fruit():
+    from PIL import ImageDraw
+
+    board = Image.new("RGB", (800, 600), "#101010")
+    ImageDraw.Draw(board).rectangle((50, 50, 150, 150), fill="#A0C0E0")
+
+    assert FoxyMemoryRecognizer().detect(board) == [None] * 12
+
+
+def test_recognizer_keeps_detecting_fruit_when_its_center_is_obscured():
+    from PIL import ImageDraw
+
+    images_dir = Path(__file__).resolve().parent.parent / "data" / "images"
+    with Image.open(images_dir / "blue.png") as image:
+        cell = image.convert("RGB").resize((200, 200), Image.Resampling.BICUBIC)
+    ImageDraw.Draw(cell).rectangle((50, 50, 150, 150), fill="#A0C0E0")
+    board = Image.new("RGB", (800, 600), "#101010")
+    board.paste(cell, (0, 0))
+
+    assert FoxyMemoryRecognizer().detect(board)[0] == "blue"
+
+
 def test_fruit_icons_are_transparent_cutouts():
     for fruit in FRUIT_TYPES:
         with Image.open(fruit_icon_path(fruit)) as icon:
